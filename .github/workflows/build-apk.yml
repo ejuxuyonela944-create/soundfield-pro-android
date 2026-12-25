@@ -22,7 +22,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          # 关键修复：根据项目要求，将 Gradle 版本升级到 9.6.0
+          gradle-version: '9.6.0'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
