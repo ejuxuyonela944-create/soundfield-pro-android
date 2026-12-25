@@ -3,7 +3,7 @@ name: Build APK from ZIP
 on:
   push:
     branches: [ main, master ]
-  workflow_dispatch: # 支持在 Actions 页面手动触发
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,33 +19,50 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 关键修复：升级到 v4，避免安装已废弃的 tools 包导致失败
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools' # 只安装明确需要的组件
+          packages: 'platform-tools'
 
       - name: Install Android platform and build-tools
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platforms;android-33" "build-tools;33.0.2"
 
-      - name: Extract project ZIP
+      - name: Extract and locate project
         run: |
-          # 查找仓库中的 .zip 文件并解压
-          unzip -o "*.zip" -d extracted
-          # 自动定位包含 settings.gradle 或 settings.gradle.kts 的目录
-          PROJECT_DIR=$(dirname "$(find extracted -name 'settings.gradle*' | head -n 1)")
+          mkdir -p extracted
+          ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "找到压缩包: $ZIP_FILE，开始解压..."
+            unzip -o "$ZIP_FILE" -d extracted
+          fi
+
+          SETTINGS_FILE=$(find . -maxdepth 5 -name "settings.gradle*" 2>/dev/null | head -n 1)
+          if [ -n "$SETTINGS_FILE" ]; then
+            PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          else
+            BUILD_FILE=$(find . -maxdepth 5 -name "build.gradle*" 2>/dev/null | head -n 1)
+            PROJECT_DIR=$(dirname "$BUILD_FILE")
+          fi
+
+          echo "检测到项目目录: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
       - name: Build Debug APK
         run: |
-          cd $PROJECT_DIR
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
